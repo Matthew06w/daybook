@@ -19,7 +19,7 @@ function axisLabel(bar, i, bars) {
   return i && month !== D.monthName(D.toNum(bars[i - 1].from)).slice(0, 3) && i < bars.length - 1 ? month : '';
 }
 const barName = (b, now) => (range === 'half' ? `${dayMonth(b.from)} to ${dayMonth(b.to)}` : b.from === now ? 'Today' : D.shortDate(D.toNum(b.from)));
-const barValue = (b) => (b.value === null ? 'No habits yet' : range === 'half' ? `${pct(b.value)} on average` : `${b.done} of ${b.total} habits`);
+const barValue = (b) => (b.value === null ? 'None due' : range === 'half' ? `${pct(b.value)} on average` : `${b.done} of ${b.total} habits`);
 
 function summary(p) {
   if (p.previous === null) return `Habits done over the last ${LABELS[range]}`;
@@ -56,7 +56,7 @@ function yearEvents(el, now) {
     const cell = date && $(`[data-date="${date}"]`, box);
     cell?.classList.add('on');
     const active = date ? S.habitsOn(date) : [];
-    $('.year-read', el).innerHTML = !cell ? 'Tap a square' : `${date === now ? 'Today' : D.shortDate(D.toNum(date))}<br>${active.length ? `${active.filter((h) => S.isDone(h.id, date)).length} of ${active.length} habits` : 'No habits yet'}`;
+    $('.year-read', el).innerHTML = !cell ? 'Tap a square' : `${date === now ? 'Today' : D.shortDate(D.toNum(date))}<br>${active.length ? `${active.filter((h) => S.isDone(h.id, date)).length} of ${active.length} habits` : 'No habits due'}`;
     $('.key', el).hidden = !!cell;
     $('.year-open', el)?.remove();
     if (cell) $('.year-foot', el).insertAdjacentHTML('beforeend', `<button type="button" class="link year-open" data-act="open-day" data-date="${date}">Open</button>`);
@@ -104,7 +104,7 @@ export function renderGraphs(el, now) {
     <div class="list">${p.habits.map(({ habit, done, total }) => `<div class="card meter">
       <div><strong>${esc(habit.name)}</strong><b>${total ? pct(done / total) : '–'}</b></div>
       <span class="bar"><i style="width:${total ? (done / total) * 100 : 0}%"></i></span>
-      <small>${done} of ${total} ${total === 1 ? 'day' : 'days'} • Streak ${S.streak(habit, now)} • Best ${S.bestStreak(habit, now)}</small></div>`).join('')}</div>
+      <small>${done} of ${total} ${S.ruleOn(habit, now).kind === 'daily' ? (total === 1 ? 'day' : 'days') : total === 1 ? 'time' : 'times'} • Streak ${S.streak(habit, now)} • Best ${S.bestStreak(habit, now)}</small></div>`).join('')}</div>
     <details ${tableOpen ? 'open' : ''}><summary>Show the graph as a table</summary><table><thead><tr><th>${range === 'half' ? 'Week' : 'Day'}</th><th>Habits done</th></tr></thead>
       <tbody>${[...p.bars].reverse().map((b) => `<tr><td>${barName(b, now)}</td><td>${barValue(b)}</td></tr>`).join('')}</tbody></table></details>
     <p class="quiet">Today counts towards the percentages once every habit is done or the day is over.</p>`;

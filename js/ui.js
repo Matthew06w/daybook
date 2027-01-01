@@ -8,6 +8,8 @@ const paths = {
   check: '<path d="m6 12.5 4 4 8-9"/>',
   close: '<path d="m7 7 10 10M17 7 7 17"/>',
   up: '<path d="M12 18V6m-5 5 5-5 5 5"/>',
+  person: '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.8-3.6 3.5-5.3 7-5.3s6.2 1.7 7 5.3"/>',
+  minus: '<path d="M5 12h14"/>',
   left: '<path d="m14.5 6-6 6 6 6"/>',
   right: '<path d="m9.5 6 6 6-6 6"/>',
   day: '<rect x="4" y="5" width="16" height="15" rx="4"/><path d="m8.5 12.8 2.5 2.4 4.5-5"/>',

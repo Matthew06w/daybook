@@ -85,3 +85,41 @@ test('classes repeat on their weekdays, within their dates, in time order', () =
   assert.deepEqual(S.timetable(4, '2027-01-09').map((x) => x.id), ['late']);
   assert.deepEqual(S.clean(JSON.parse(JSON.stringify(S.state))), S.state);
 });
+
+test('habits that repeat on some days', () => {
+  const from = '2027-01-01'; // Friday
+  const done = (...ds) => Object.fromEntries(ds.map((d) => [d, { h: ['e', 'w'] }]));
+  set([{ id: 'e', name: 'E', from, rules: [{ from, kind: 'every', every: 4, start: from }] }, { id: 'w', name: 'W', from, rules: [{ from, kind: 'days', days: [0] }] },
+    { id: 'x', name: 'X', from: '2027-02-01', rules: [{ from, kind: 'every', every: 0, start: from }, { from, kind: 'days', days: [] }] }], done('2027-01-01', '2027-01-04', '2027-01-05', '2027-01-11'));
+  const [e, w, x] = S.state.habits;
+  const due = (h) => Array.from({ length: 14 }, (_, i) => D.fromNum(D.toNum(from) + i)).filter((d) => S.isDue(h, d)).map((d) => d.slice(8));
+  assert.deepEqual(due(e), ['01', '05', '09', '13']);
+  assert.deepEqual(due(w), ['04', '11']);
+  assert.deepEqual(x.rules, []); // broken rules fall back to every day
+  assert.equal(S.streak(e, '2027-01-08'), 2); // days off don't break it
+  assert.equal(S.streak(e, '2027-01-09'), 2); // due today, not ticked yet
+  assert.equal(S.streak(e, '2027-01-10'), 0); // missed the 9th
+  assert.equal(S.bestStreak(e, '2027-01-12'), 2);
+  assert.equal(S.streak(w, '2027-01-12'), 2);
+  assert.equal(S.progress('2027-01-02'), null);
+  assert.equal(S.nextDue(e, '2027-01-06'), '2027-01-09');
+  const p = S.performance('week', '2027-01-07');
+  assert.deepEqual(p.habits.map((h) => [h.done, h.total]), [[2, 2], [1, 1]]);
+  assert.equal(p.average, 1);
+  assert.deepEqual(S.clean(JSON.parse(JSON.stringify(S.state))), S.state);
+});
+
+test('changing how often a habit repeats leaves past days alone', () => {
+  const now = D.today(), ago = (n) => D.fromNum(D.toNum(now) - n);
+  set([{ id: 'a', name: 'A', from: ago(10) }]);
+  const [h] = S.state.habits;
+  S.setRule(h, { kind: 'daily' });
+  assert.deepEqual(h.rules, []);
+  S.setRule(h, { kind: 'every', every: 3, start: now });
+  S.setRule(h, { kind: 'every', every: 4, start: now });
+  assert.equal(h.rules.length, 1);
+  assert.ok(S.isDue(h, ago(1)) && S.isDue(h, ago(2)) && S.isDue(h, now));
+  assert.ok(!S.isDue(h, ago(-1)) && !S.isDue(h, ago(-3)) && S.isDue(h, ago(-4)));
+  S.setRule(h, { kind: 'daily' });
+  assert.ok(S.isDue(h, ago(-1)));
+});

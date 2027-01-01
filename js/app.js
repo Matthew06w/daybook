@@ -3,7 +3,8 @@ import * as S from './store.js';
 import { Pager } from './motion.js';
 import { $, esc, icon, toast, autogrow } from './ui.js';
 import { renderGraphs } from './graphs.js';
-import { addSheet, habitsSheet, todoSheet, meetingSheet, settingsSheet, scheduleSheet, classSheet } from './sheets.js';
+import { describeRule } from './repeat.js';
+import { addSheet, habitsSheet, todoSheet, meetingSheet, settingsSheet, profileSheet, scheduleSheet, classSheet } from './sheets.js';
 
 if (S.DEMO && !S.state.habits.length) S.replaceState((await import('./demo.js')).sample());
 
@@ -19,7 +20,9 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function habitNote(h, date) {
   const n = S.streak(h, date);
-  return n ? `${plural(n, 'day')} in a row` : 'Not started';
+  const rule = S.ruleOn(h, date);
+  if (rule.kind === 'daily') return n ? `${plural(n, 'day')} in a row` : 'Not started';
+  return `${describeRule(rule)}${n ? ` • ${plural(n, 'time')} in a row` : ''}`;
 }
 
 function classesHtml(date) {
@@ -41,6 +44,7 @@ function habitsHtml(date) {
   const habits = S.habitsOn(date);
   const future = date > now;
   if (!habits.length) {
+    if (S.activeHabits(date).length) return `<p class="quiet">No habits are due ${date === now ? 'today' : 'on this day'}.</p>`;
     if (date < now) return '<p class="quiet">No habits were set up on this day.</p>';
     return `<div class="card empty"><p>Add the habits you want to keep every day.</p>
       <button type="button" class="pill filled" data-act="add-habit">Add a habit</button></div>`;
@@ -75,6 +79,7 @@ function renderDay(node, num) {
   if (!node.dataset.date) {
     node.dataset.date = date;
     node.innerHTML = `
+      <button type="button" class="card row add-name" data-act="profile"><span class="avatar">${icon('person')}</span><span class="text"><strong>Add your name</strong></span><span class="go">${icon('right')}</span></button>
       <section class="s-classes"><div class="head"><h2>Classes</h2><button type="button" class="link" data-act="schedule">Timetable</button></div>
         <div class="card l-classes"></div></section>
       <section><div class="head"><h2>Habits</h2><span class="n-habits"></span><button type="button" class="link" data-act="edit-habits">Edit</button></div>
@@ -90,9 +95,10 @@ function renderDay(node, num) {
     $('.journal', node).placeholder = date === now ? 'How did today go?' : 'Write about this day';
     $('.s-journal', node).hidden = date > now;
   }
+  $('.add-name', node).hidden = !!S.state.name || date !== now;
   renderClasses(node, date);
   $('.l-habits', node).innerHTML = habitsHtml(date);
-  $('[data-act="edit-habits"]', node).hidden = !S.habitsOn(date).length;
+  $('[data-act="edit-habits"]', node).hidden = !S.activeHabits(date).length;
   $('.l-todos', node).innerHTML = todosHtml(date);
   $('.l-meetings', node).innerHTML = meetingsHtml(date);
   const j = $('.journal', node);
@@ -243,6 +249,7 @@ function goTo(date) { days.go(D.toNum(date)); show('day'); }
 const ctx = { refresh, date: () => (view === 'history' ? now : selected), today: () => now };
 
 const actions = {
+  profile: () => profileSheet(ctx),
   settings: () => settingsSheet(ctx),
   today: () => { if (view === 'day' && selected === now) days.current.scrollTo({ top: 0, behavior: 'smooth' }); goTo(now); },
   history: () => show('history'),

@@ -21,6 +21,7 @@ Run the tests with `node --test`.
 | `js/store.js` | Data model, saving, streaks, graph numbers and search |
 | `js/app.js` | Day page, week strip, calendar and search |
 | `js/graphs.js` | Progress graphs |
+| `js/repeat.js` | How often a habit repeats: wording and the picker |
 | `js/sheets.js` | Add, edit, timetable, habits and settings sheets, and backups |
 | `js/motion.js` | Springs, dragging and swipeable pages |
 | `js/ui.js` | Icons, sheet and message helpers |

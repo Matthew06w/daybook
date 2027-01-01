@@ -1,10 +1,10 @@
 // Offline support. The whole app is cached as one set, so files from different versions never mix.
 // Bump VERSION with every change you publish, or phones keep the old version.
 const PREFIX = 'daybook-';
-const VERSION = `${PREFIX}v1`;
+const VERSION = `${PREFIX}v2`;
 const SHELL = [
   './', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/dates.js', './js/demo.js', './js/graphs.js', './js/motion.js', './js/sheets.js', './js/store.js', './js/ui.js',
+  './js/app.js', './js/dates.js', './js/demo.js', './js/graphs.js', './js/motion.js', './js/repeat.js', './js/sheets.js', './js/store.js', './js/ui.js',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 

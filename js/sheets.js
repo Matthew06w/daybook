@@ -1,5 +1,6 @@
 import * as D from './dates.js';
 import * as S from './store.js';
+import { describeRule, repeatPicker } from './repeat.js';
 import { $, esc, icon, openSheet, closeSheet, toast } from './ui.js';
 
 const KINDS = { todo: 'To-do', meeting: 'Meeting', habit: 'Habit' };
@@ -20,6 +21,7 @@ export function addSheet(ctx, kind = 'todo') {
       <form novalidate></form>`,
   });
   const form = $('form', sheet.root);
+  let repeat = null;
 
   function pick(k) {
     kind = k;
@@ -32,8 +34,9 @@ export function addSheet(ctx, kind = 'todo') {
     form.innerHTML = {
       todo: `<label class="field"><span>To-do for ${where}</span><input name="todo" value="${esc(draft.todo)}" autocomplete="off" enterkeyhint="done" maxlength="300"></label>`,
       meeting: `${meetingFields({ ...draft, time: draft.time ?? (date === ctx.today() ? D.nowTime() : '') })}<p class="quiet">This note goes on ${where}.</p>`,
-      habit: `<label class="field"><span>Habit</span><input name="habit" value="${esc(draft.habit)}" autocomplete="off" enterkeyhint="done" maxlength="80"></label><p class="quiet">Shows up every day, starting today.</p>`,
+      habit: `<label class="field"><span>Habit</span><input name="habit" value="${esc(draft.habit)}" autocomplete="off" enterkeyhint="done" maxlength="80"></label><div class="repeat"></div>`,
     }[k] + '<p class="error" role="alert"></p><button hidden></button>';
+    repeat = k === 'habit' ? repeatPicker($('.repeat', form), S.DAILY, ctx.today()) : null;
     sheet.root.classList.toggle('tall', k === 'meeting');
     form.querySelector('input').focus({ preventScroll: true });
   }
@@ -43,7 +46,8 @@ export function addSheet(ctx, kind = 'todo') {
     const text = main.value.trim();
     if (!text) { $('.error', form).textContent = kind === 'meeting' ? 'Give the meeting a title.' : `Type the ${kind === 'habit' ? 'habit' : 'to-do'} first.`; main.focus(); return; }
     if (kind === 'todo') { S.editDay(date).t.push({ id: S.uid(), text, done: false }); draft.todo = ''; }
-    if (kind === 'habit') { S.addHabit(text); draft.habit = ''; }
+    if (repeat?.problem()) { $('.error', form).textContent = repeat.problem(); return; }
+    if (kind === 'habit') { S.addHabit(text, repeat.rule()); draft.habit = ''; }
     if (kind === 'meeting') {
       S.editDay(date).m.push({ id: S.uid(), title: text, time: form.elements.time.value, notes: form.elements.notes.value });
       Object.assign(draft, { title: '', time: null, notes: '' });
@@ -102,47 +106,60 @@ export function meetingSheet(ctx, date, id) {
 }
 
 export function habitsSheet(ctx) {
-  const active = () => S.habitsOn(ctx.today());
+  const now = ctx.today(), habits = S.activeHabits(now);
+  const next = (h) => { const d = S.nextDue(h, now); return d && S.ruleOn(h, now).kind !== 'daily' ? ` • Next: ${d === now ? 'today' : D.shortDate(D.toNum(d)).replace(/ \d{4}$/, '')}` : ''; };
   const sheet = openSheet({
-    title: 'Habits', action: 'Done', onAction: () => sheet.close(), onClose: () => { S.save(); ctx.refresh(); },
-    body: `<div class="habit-edit"></div>
-      <form class="quick card"><span class="plus">${icon('plus')}</span><input name="text" aria-label="New habit" placeholder="Add a habit" enterkeyhint="done" autocomplete="off" maxlength="80"></form>
-      <p class="quiet">Removing a habit keeps its past days in your history.</p>`,
+    title: 'Habits', action: 'Done', onAction: () => sheet.close(), onClose: ctx.refresh,
+    body: '<div class="habit-edit"></div><button type="button" class="pill outline wide" data-new></button><p class="quiet">Tap a habit to rename it, change how often it repeats, or remove it.</p>',
   });
+  $('[data-new]', sheet.root).innerHTML = `${icon('plus')}Add a habit`;
   const box = $('.habit-edit', sheet.root);
   const draw = () => {
-    box.innerHTML = active().map((h, i) => `<div class="card" data-id="${esc(h.id)}">
-      <input value="${esc(h.name)}" aria-label="Habit name" maxlength="80" enterkeyhint="done">
-      <button type="button" class="round" data-up aria-label="Move ${esc(h.name)} up" ${i ? '' : 'disabled'}>${icon('up')}</button>
-      <button type="button" class="round" data-remove aria-label="Remove ${esc(h.name)}">${icon('close')}</button></div>`).join('');
+    box.innerHTML = habits.map((h, i) => `<div class="card">
+      <button type="button" class="habit-open" data-id="${esc(h.id)}"><strong>${esc(h.name)}</strong><small>${describeRule(S.ruleOn(h, now))}${next(h)}</small></button>
+      <button type="button" class="round" data-up="${i}" aria-label="Move ${esc(h.name)} up" ${i ? '' : 'disabled'}>${icon('up')}</button></div>`).join('');
   };
   draw();
-  const habitOf = (el) => S.state.habits.find((h) => h.id === el.closest('[data-id]').dataset.id);
-  box.addEventListener('input', (e) => { const v = e.target.value.trim(); if (v) { habitOf(e.target).name = v; S.save(); } });
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-  box.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
+  sheet.root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-id], [data-new], [data-up]');
     if (!b) return;
-    const h = habitOf(b), all = S.state.habits;
-    if (b.matches('[data-up]')) {
-      const shown = active(), above = shown[shown.indexOf(h) - 1];
-      all.splice(all.indexOf(h), 1);
-      all.splice(all.indexOf(above), 0, h);
-      S.save();
-    } else {
-      S.removeHabit(h.id);
-      toast(`${h.name} removed`, () => { h.to = null; S.save(); if (sheet.root.isConnected) draw(); ctx.refresh(); });
-    }
+    if (!b.dataset.up) { habitSheet(ctx, b.dataset.id); return; }
+    const i = Number(b.dataset.up), all = S.state.habits, [h] = habits.splice(i, 1);
+    all.splice(all.indexOf(h), 1);
+    all.splice(all.indexOf(habits[i - 1]), 0, h);
+    habits.splice(i - 1, 0, h);
+    S.save();
     draw();
   });
-  $('form', sheet.root).addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = e.target.elements.text, v = input.value.trim();
-    if (!v) { input.blur(); return; }
-    S.addHabit(v);
-    input.value = '';
-    draw();
+}
+
+// Add or edit one habit, then go back to the list.
+function habitSheet(ctx, id) {
+  const h = S.state.habits.find((x) => x.id === id);
+  const leave = () => { sheet.close(); ctx.refresh(); habitsSheet(ctx); };
+  const sheet = openSheet({
+    title: h ? 'Edit habit' : 'Add a habit', action: 'Save', onAction: () => submit(),
+    body: `<form novalidate><label class="field"><span>Habit</span><input name="habit" value="${esc(h?.name || '')}" autocomplete="off" enterkeyhint="done" maxlength="80"></label>
+      <div class="repeat"></div><p class="error" role="alert"></p><button hidden></button></form>
+      ${h ? '<button type="button" class="pill danger wide">Remove habit</button><p class="quiet">Removing a habit keeps its past days in your history.</p>' : ''}`,
   });
+  const form = $('form', sheet.root);
+  const repeat = repeatPicker($('.repeat', form), h ? S.ruleOn(h, ctx.today()) : S.DAILY, ctx.today());
+  form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+  function submit() {
+    const name = form.elements.habit.value.trim();
+    const problem = name ? repeat.problem() : 'Type the habit first.';
+    $('.error', form).textContent = problem;
+    if (problem) return;
+    if (h) { h.name = name; S.setRule(h, repeat.rule()); S.save(); } else S.addHabit(name, repeat.rule());
+    leave();
+  }
+  $('.danger', sheet.root)?.addEventListener('click', () => {
+    S.removeHabit(h.id);
+    leave();
+    toast(`${h.name} removed`, () => { h.to = null; S.save(); closeSheet(); ctx.refresh(); });
+  });
+  if (!h) form.elements.habit.focus({ preventScroll: true });
 }
 
 // The weekly timetable. Tap a class to change it.
@@ -204,13 +221,24 @@ export function classSheet(ctx, id, back = false) {
   if (!old) f.name.focus({ preventScroll: true });
 }
 
+export function profileSheet(ctx) {
+  const save = () => { S.state.name = $('input', sheet.root).value.trim(); S.save(); sheet.close(); };
+  const sheet = openSheet({
+    title: 'Your profile', action: 'Save', onAction: () => save(), onClose: ctx.refresh,
+    body: `<form><label class="field"><span>Your name</span><input name="name" value="${esc(S.state.name)}" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="40"></label><button hidden></button></form>
+      <p class="quiet">Your name shows at the top of today's page. It stays on this device.</p>`,
+  });
+  $('form', sheet.root).addEventListener('submit', (e) => { e.preventDefault(); save(); });
+  $('input', sheet.root).focus({ preventScroll: true });
+}
+
 export function settingsSheet(ctx) {
   const last = S.state.lastBackup;
   const sheet = openSheet({
     title: 'Settings', onClose: ctx.refresh,
-    body: `<label class="field"><span>Your name</span><input name="name" value="${esc(S.state.name)}" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="40"></label>
+    body: `<button type="button" class="card row" data-go="profile"><span class="text"><strong>${esc(S.state.name || 'Add your name')}</strong><small>Your profile</small></span><span class="go">${icon('right')}</span></button>
       <button type="button" class="card row" data-go="schedule"><span class="text"><strong>Class schedule</strong><small>Your weekly timetable</small></span><span class="go">${icon('right')}</span></button>
-      <button type="button" class="card row" data-go="habits"><span class="text"><strong>Habits</strong><small>Add, rename, reorder or remove</small></span><span class="go">${icon('right')}</span></button>
+      <button type="button" class="card row" data-go="habits"><span class="text"><strong>Habits</strong><small>Add, edit, reorder or set how often</small></span><span class="go">${icon('right')}</span></button>
       <h3>Backup</h3>
       <p class="quiet">Everything is stored only on this device. Deleting the app from your Home Screen deletes it too, so save a backup to iCloud Drive now and then.</p>
       <p class="quiet">Last backup: ${last ? D.shortDate(D.toNum(last)) : 'never'}</p>
@@ -220,10 +248,8 @@ export function settingsSheet(ctx) {
       <p class="error" role="alert"></p>`,
   });
   const file = $('input[type=file]', sheet.root), error = $('.error', sheet.root);
-  const nameBox = $('[name=name]', sheet.root);
-  nameBox.addEventListener('input', () => { S.state.name = nameBox.value.trim(); S.save(); });
-  nameBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameBox.blur(); });
   const go = {
+    profile: () => profileSheet(ctx),
     schedule: () => scheduleSheet(ctx),
     habits: () => habitsSheet(ctx),
     restore: () => file.click(),
